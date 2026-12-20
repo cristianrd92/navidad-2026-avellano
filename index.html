@@ -3,7 +3,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 *{box-sizing:border-box}body{margin:0;padding:18px;font:16px system-ui,-apple-system,Segoe UI,sans-serif;background:#eff4ef;color:#1b3829}.wrap{max-width:720px;margin:auto}.card{background:white;padding:26px;border-radius:20px;box-shadow:0 8px 25px #163f2014;margin:18px 0}h1{font-size:clamp(24px,5vw,35px);color:#a72335;margin:0 0 8px}h2{margin:0 0 15px;font-size:21px}.muted{color:#607568}.small{font-size:13px}button{border:0;background:#207345;color:white;padding:14px 20px;font-size:16px;border-radius:10px;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.danger{background:#a72335}input{font:inherit;padding:14px;border:1px solid #a7bbac;border-radius:10px;min-width:0;width:100%}.flex{display:flex;align-items:center;gap:9px}.flex input{flex:1}.notice{background:#f2f6f3;padding:12px;border-radius:10px;margin:14px 0}.err{background:#ffebed;color:#9a2032}.good{background:#e2f3e8;color:#1a653a}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}.stat{border-radius:10px;background:#edf5ee;text-align:center;padding:15px 4px}.stat b{display:block;font-size:24px}.hidden{display:none}.detail{line-height:1.9}.gap{margin-top:18px}#loginHolder{min-height:42px}#receipt{overflow-wrap:anywhere}iframe.transport{position:absolute;width:1px;height:1px;border:0;opacity:0;pointer-events:none} @media(max-width:520px){.card{padding:18px}.flex{flex-direction:column}.flex button{width:100%}}
-</style></head><body><main class="wrap"><section class="card"><h1>🎁 Control de entregas</h1><div>Navidad 2026 · Junta de Vecinos El Avellano</div></section>
+</style></head><body><main class="wrap"><section class="card"><img src="https://cristianrd92.github.io/navidad-2026-avellano/assets/logo-el-avellano.svg" alt="Parque Residencial El Avellano" style="display:block;width:320px;max-width:100%;height:auto;margin:0 auto 20px"><h1>🎁 Control de entregas</h1><div>Navidad 2026 · Junta de Vecinos El Avellano</div></section>
 <section class="card" id="loginCard"><h2>Acceso para encargados</h2><div id="loginHolder"></div><div id="identity" class="muted small gap"></div><button id="logout" class="hidden gap" type="button">Cambiar cuenta</button><div class="notice hidden" id="loginNotice"></div></section>
 <section class="card hidden" id="panel"><h2>Buscar por RUT del niño</h2><form id="searchForm" class="flex"><input id="rut" placeholder="RUT con dígito verificador" autocomplete="off" required aria-label="RUT del niño"><button id="searchBtn">Buscar</button></form><div id="message" class="notice hidden" role="status" aria-live="polite"></div><div id="stats" class="stats hidden"><div class="stat"><b id="total">—</b><span class="small">Inscritos</span></div><div class="stat"><b id="delivered">—</b><span class="small">Entregados</span></div><div class="stat"><b id="pending">—</b><span class="small">Pendientes</span></div></div></section>
 <section class="card hidden" id="childCard"><h2 id="childName"></h2><div class="detail"><div><b>RUT:</b> <span id="childRut"></span></div><div><b>Estado:</b> <span id="childState"></span></div><div class="small muted" id="receipt"></div></div><button id="action" class="gap">Marcar entregado</button></section><div id="transportContainer"></div></main>
@@ -37,15 +37,15 @@ window.addEventListener('message',event=>{
  if(event.source===window || !event.data || event.data.source!=='avellano-entregas')return;
  const payload=event.data;const job=jobs.get(payload.id);if(!job)return;
  if(!/^https:\/\/[a-zA-Z0-9-]+\.googleusercontent\.com$/.test(event.origin))return;
- job.finish(payload.ok?null:Error(payload.error||'Error inesperado.'),{result:payload.result,email:payload.email});
+ job.finish(payload.ok?null:Error(payload.error||'Error inesperado.'),{result:payload.result,email:payload.email,nombre:payload.nombre});
 });
 function onCredential(response){
  if(!response||!response.credential){info('Google no entregó una sesión válida.',true,true);return;}
  token=response.credential;email='Cuenta Google verificada';
  $('identity').textContent='Comprobando tu identidad…';
- request('resumen').then(({result:res,email:verifiedEmail})=>{
+ request('resumen').then(({result:res,email:verifiedEmail,nombre:verifiedName})=>{
   email=verifiedEmail;
-  $('identity').textContent='Sesión verificada: '+email;
+  $('identity').textContent='Sesión verificada: '+(verifiedName?verifiedName+' · ':'')+email;
   show('logout');show('panel');hide('loginNotice');updateStats(res);
  }).catch(err=>{token='';hide('panel');info(safeError(err),true,true);$('identity').textContent='No se pudo validar la identidad.';});
 }
@@ -63,7 +63,7 @@ function updateStats(x){$('total').textContent=x.total;$('delivered').textConten
 function refreshStats(){request('resumen').then(x=>updateStats(x.result)).catch(e=>info(safeError(e),true));}
 function renderChild(x){current=x;if(!x.encontrado){hide('childCard');info('Este RUT no está en la lista.',true);return;}
  hide('message');show('childCard');$('childName').textContent=x.nombre;$('childRut').textContent=x.rut;$('childState').textContent=x.entregado?'✅ ENTREGADO':'🎁 PENDIENTE';
- $('receipt').textContent=x.entregado?'Entregado el '+x.fecha+' · Por: '+x.correo:'';
+ $('receipt').textContent=x.entregado?'Entregado el '+x.fecha+' · Por: '+(x.encargado?x.encargado+' · ':'')+x.correo:'';
  $('action').textContent=x.entregado?'Revertir entrega':'Marcar regalo como ENTREGADO';$('action').className=x.entregado?'danger gap':'gap';
 }
 $('searchForm').addEventListener('submit',async ev=>{ev.preventDefault();current=null;$('searchBtn').disabled=true;hide('childCard');info('Buscando…');try{const x=await request('buscar',$('rut').value);renderChild(x.result);}catch(e){info(safeError(e),true);}finally{$('searchBtn').disabled=false;}});
