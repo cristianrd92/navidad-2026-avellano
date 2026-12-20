@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control de entregas · El Avellano</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:18px;font:16px system-ui,-apple-system,Segoe UI,sans-serif;background:#eff4ef;color:#1b3829}.wrap{max-width:720px;margin:auto}.card{background:white;padding:26px;border-radius:20px;box-shadow:0 8px 25px #163f2014;margin:18px 0}h1{font-size:clamp(24px,5vw,35px);color:#a72335;margin:0 0 8px}h2{margin:0 0 15px;font-size:21px}.muted{color:#607568}.small{font-size:13px}button{border:0;background:#207345;color:white;padding:14px 20px;font-size:16px;border-radius:10px;font-weight:700;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.danger{background:#a72335}input{font:inherit;padding:14px;border:1px solid #a7bbac;border-radius:10px;min-width:0;width:100%}.flex{display:flex;align-items:center;gap:9px}.flex input{flex:1}.notice{background:#f2f6f3;padding:12px;border-radius:10px;margin:14px 0}.err{background:#ffebed;color:#9a2032}.good{background:#e2f3e8;color:#1a653a}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}.stat{border-radius:10px;background:#edf5ee;text-align:center;padding:15px 4px}.stat b{display:block;font-size:24px}.hidden{display:none}.detail{line-height:1.9}.gap{margin-top:18px}#loginHolder{min-height:42px}#receipt{overflow-wrap:anywhere}iframe.transport{position:absolute;width:1px;height:1px;border:0;opacity:0;pointer-events:none} @media(max-width:520px){.card{padding:18px}.flex{flex-direction:column}.flex button{width:100%}}
+</style></head><body><main class="wrap"><section class="card"><h1>🎁 Control de entregas</h1><div>Navidad 2026 · Junta de Vecinos El Avellano</div><div class="muted small">Identificación con Google · solo se utiliza el correo para el registro de entregas.</div></section>
+<section class="card" id="loginCard"><h2>Acceso para encargados</h2><p>Selecciona tu cuenta de Google. No se solicita acceso a tu correo, archivos ni contactos.</p><div id="loginHolder"></div><div id="identity" class="muted small gap"></div><button id="logout" class="hidden gap" type="button">Cambiar cuenta</button><div class="notice hidden" id="loginNotice"></div></section>
+<section class="card hidden" id="panel"><h2>Buscar por RUT del niño</h2><form id="searchForm" class="flex"><input id="rut" placeholder="RUT con dígito verificador" autocomplete="off" required aria-label="RUT del niño"><button id="searchBtn">Buscar</button></form><div id="message" class="notice hidden" role="status" aria-live="polite"></div><div id="stats" class="stats hidden"><div class="stat"><b id="total">—</b><span class="small">Inscritos</span></div><div class="stat"><b id="delivered">—</b><span class="small">Entregados</span></div><div class="stat"><b id="pending">—</b><span class="small">Pendientes</span></div></div></section>
+<section class="card hidden" id="childCard"><h2 id="childName"></h2><div class="detail"><div><b>RUT:</b> <span id="childRut"></span></div><div><b>Estado:</b> <span id="childState"></span></div><div class="small muted" id="receipt"></div></div><button id="action" class="gap">Marcar entregado</button></section><div id="transportContainer"></div></main>
+<script>
+// CONFIGURAR DOS VALORES ANTES DE PUBLICAR EN GITHUB PAGES:
+const CLIENT_ID = '365250906956-js4ce5rvba160ehegmt693qvtiqbqitf.apps.googleusercontent.com';
+const GAS_EXEC_URL = 'https://script.google.com/macros/s/AKfycbwI75qKVXQ1EsXMngLyVm88WlO8tkWzzSOI64SBfXC57adsUCOR2qcpqeiqv4XCXHGhMA/exec';
+
+const $=id=>document.getElementById(id);
+let token='',email='',current=null;
+const jobs=new Map();
+function info(text,error=false,login=false){const e=$(login?'loginNotice':'message');e.textContent=text;e.className='notice'+(error?' err':'');}
+function hide(id){$(id).classList.add('hidden');}
+function show(id){$(id).classList.remove('hidden');}
+function safeError(e){return e&&e.message||String(e);}
+function randomId(){const a=new Uint8Array(18);crypto.getRandomValues(a);return Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');}
+function request(op,rut,entregar){
+ if(!token)return Promise.reject(Error('Debes iniciar sesión con Google.'));
+ return new Promise((resolve,reject)=>{
+  const id=randomId();const iframe=document.createElement('iframe');iframe.className='transport';iframe.name='request_'+id;iframe.id='request_'+id;
+  const form=document.createElement('form');form.method='POST';form.action=GAS_EXEC_URL;form.target=iframe.name;form.style.display='none';
+  const field=document.createElement('input');field.name='payload';field.type='hidden';field.value=JSON.stringify({id,token,op,rut,entregar});form.append(field);
+  $('transportContainer').append(iframe,form);
+  const timer=setTimeout(()=>finish(Error('La solicitud no recibió respuesta. Revisa la implementación del backend y su acceso público.')),18000);
+  function finish(err,value){clearTimeout(timer);jobs.delete(id);form.remove();iframe.remove();if(err)reject(err);else resolve(value);}
+  jobs.set(id,{finish,iframe});form.submit();
+ });
+}
+window.addEventListener('message',event=>{
+ // Mensaje solo del iframe del servicio de Google, con correlación id aleatorio.
+ if(event.source===window || !event.data || event.data.source!=='avellano-entregas')return;
+ const payload=event.data;const job=jobs.get(payload.id);if(!job)return;
+ if(!/^https:\/\/[a-zA-Z0-9-]+\.googleusercontent\.com$/.test(event.origin))return;
+ job.finish(payload.ok?null:Error(payload.error||'Error inesperado.'),{result:payload.result,email:payload.email});
+});
+function onCredential(response){
+ if(!response||!response.credential){info('Google no entregó una sesión válida.',true,true);return;}
+ token=response.credential;email='Cuenta Google verificada';
+ $('identity').textContent='Comprobando tu identidad…';
+ request('resumen').then(({result:res,email:verifiedEmail})=>{
+  email=verifiedEmail;
+  $('identity').textContent='Sesión verificada: '+email;
+  show('logout');show('panel');hide('loginNotice');updateStats(res);
+ }).catch(err=>{token='';hide('panel');info(safeError(err),true,true);$('identity').textContent='No se pudo validar la identidad.';});
+}
+function initializeGoogle(){
+ if(!CLIENT_ID.includes('.apps.googleusercontent.com')||CLIENT_ID.startsWith('REEMPLAZAR')||GAS_EXEC_URL.includes('REEMPLAZAR')){
+  info('Falta configurar CLIENT_ID o GAS_EXEC_URL en index.html.',true,true);return;
+ }
+ if(!window.google?.accounts?.id){info('No se cargó Google Identity Services. Comprueba la conexión o extensiones del navegador.',true,true);return;}
+ google.accounts.id.initialize({client_id:CLIENT_ID,callback:onCredential,ux_mode:'popup',auto_select:false});
+ google.accounts.id.renderButton($('loginHolder'),{type:'standard',theme:'outline',size:'large',text:'continue_with',shape:'pill',width:280});
+}
+window.addEventListener('load',initializeGoogle);
+$('logout').onclick=()=>{token='';current=null;hide('panel');hide('childCard');hide('logout');$('identity').textContent='Selecciona una cuenta para continuar.';google.accounts.id.disableAutoSelect();};
+function updateStats(x){$('total').textContent=x.total;$('delivered').textContent=x.entregados;$('pending').textContent=x.pendientes;show('stats');}
+function refreshStats(){request('resumen').then(x=>updateStats(x.result)).catch(e=>info(safeError(e),true));}
+function renderChild(x){current=x;if(!x.encontrado){hide('childCard');info('Este RUT no está en la lista.',true);return;}
+ hide('message');show('childCard');$('childName').textContent=x.nombre;$('childRut').textContent=x.rut;$('childState').textContent=x.entregado?'✅ ENTREGADO':'🎁 PENDIENTE';
+ $('receipt').textContent=x.entregado?'Entregado el '+x.fecha+' · Por: '+x.correo:'';
+ $('action').textContent=x.entregado?'Revertir entrega':'Marcar regalo como ENTREGADO';$('action').className=x.entregado?'danger gap':'gap';
+}
+$('searchForm').addEventListener('submit',async ev=>{ev.preventDefault();current=null;$('searchBtn').disabled=true;hide('childCard');info('Buscando…');try{const x=await request('buscar',$('rut').value);renderChild(x.result);}catch(e){info(safeError(e),true);}finally{$('searchBtn').disabled=false;}});
+$('action').onclick=async()=>{if(!current)return;const entregar=!current.entregado;if(!confirm(entregar?'¿Confirmas que se entregó este regalo?':'¿Confirmas revertir esta entrega?'))return;
+ $('action').disabled=true;try{const updated=await request('cambiar',current.rut,entregar);renderChild(updated.result);info(entregar?'Entrega registrada correctamente.':'Entrega revertida.');refreshStats();}catch(e){info(safeError(e),true);}finally{$('action').disabled=false;}};
+</script></body></html>
